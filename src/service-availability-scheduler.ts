@@ -34,6 +34,7 @@ import { PageController } from './controllers/PageController';
 import { WorkspaceController } from './controllers/WorkspaceController';
 import { EmailJobController } from './controllers/EmailJobController';
 import { AccountController } from './controllers/AccountController';
+import { readRuntimeSecret } from './services/RuntimeSecret';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -52,7 +53,7 @@ function isLocalDevelopmentRuntime(): boolean {
 }
 
 function resolveSessionSecret(): string {
-  const configuredSecret = process.env.SESSION_SECRET?.trim();
+  const configuredSecret = readRuntimeSecret('SESSION_SECRET');
   if (configuredSecret) {
     return configuredSecret;
   }

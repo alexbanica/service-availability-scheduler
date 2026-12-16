@@ -1,35 +1,78 @@
 import fs from 'fs/promises';
 import path from 'path';
 import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
+import { readRuntimeSecret } from './services/RuntimeSecret';
 
 interface DbConfig {
   uri: string;
   dateStrings: boolean;
   timezone: string;
   multipleStatements: boolean;
+  user?: string;
+  password?: string;
 }
 
 function getConnectionConfig(): DbConfig {
-  const url = process.env.DATABASE_URL;
+  const url = readRuntimeSecret('DATABASE_URL');
   if (!url) {
     throw new Error('DATABASE_URL is not set');
   }
+  const username = readRuntimeSecret('DATABASE_USERNAME');
+  const password = readRuntimeSecret('DATABASE_PASSWORD');
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL is invalid');
+  }
+
+  const queryCredentialNames = [
+    'user',
+    'password',
+    'password1',
+    'password2',
+    'password3',
+    'passwordSha1',
+  ];
+  const urlHasCredentials =
+    parsedUrl.username !== '' ||
+    parsedUrl.password !== '' ||
+    queryCredentialNames.some((name) => parsedUrl.searchParams.has(name));
+
+  if (username || password) {
+    if (urlHasCredentials) {
+      throw new Error(
+        'DATABASE_URL credentials cannot be combined with DATABASE_USERNAME or DATABASE_PASSWORD',
+      );
+    }
+    if (!username || !password) {
+      throw new Error(
+        'DATABASE_USERNAME and DATABASE_PASSWORD must be provided together',
+      );
+    }
+  }
+
   return {
     uri: url,
     dateStrings: true,
     timezone: 'Z',
     multipleStatements: true,
+    ...(username && password ? { user: username, password } : {}),
   };
 }
 
 export function createDbPool(): Pool {
-  const db = mysql.createPool(getConnectionConfig());
-  return db;
+  const config = getConnectionConfig();
+  try {
+    return mysql.createPool(config);
+  } catch {
+    throw new Error('DATABASE_URL connection options are invalid');
+  }
 }
 
 export async function initDb(runMigrationsOnStartup = true): Promise<Pool> {
   const db = createDbPool();
-  await db.query('SELECT 1');
+  await runSqlText(db, 'SELECT 1');
   await ensureSchemaAndSeed(db);
   if (runMigrationsOnStartup) {
     await runPendingMigrations(db);
@@ -213,7 +256,21 @@ async function runSqlFile(db: Pool, filePath: string): Promise<void> {
 }
 
 async function runSqlText(db: Pool, sql: string): Promise<void> {
-  await db.query(sql);
+  try {
+    await db.query(sql);
+  } catch (error) {
+    // The driver's access-denied message can include the login name.
+    const failure = error as { code?: string; sqlState?: string };
+    if (
+      failure.sqlState === '28000' ||
+      failure.code === 'ER_DBACCESS_DENIED_ERROR' ||
+      failure.code === 'ER_ACCESS_DENIED_NO_PASSWORD_ERROR' ||
+      failure.code === 'ER_ACCOUNT_HAS_BEEN_LOCKED'
+    ) {
+      throw new Error('Database authentication or access was denied');
+    }
+    throw error;
+  }
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
