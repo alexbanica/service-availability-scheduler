@@ -296,10 +296,10 @@ GitHub Actions workflow and publishes container images on tag pushes only.
 - **Local build compatibility**
   - The checked-out repository root is the Docker build context; release builds
     do not download a second source tree.
-  - `docker/build.sh` passes only inputs consumed by the Dockerfile, while
-    `docker/.env` contains only active image-tag and local-registry defaults.
-  - `docker/build.sh --release <tag>` remains available and defaults to the checked-in
-    local `.env` registry.
+  - `docker/build.sh` passes only inputs consumed by the Dockerfile. The checked-in
+    `docker/.env` sets the base image version used in image tags.
+  - Specify the registry with `docker/build.sh --release <tag> --registry <registry>`.
+    If you omit `--registry`, the script uses `DOCKER_REGISTRY_URI`.
   - Local behavior still includes the release tag and moving `latest` tags unless
     `--no-latest` is passed.
   - CI always publishes the moving latest tag; `--no-latest` is a local-build
