@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import yaml from 'js-yaml';
+import { readRuntimeSecret } from './RuntimeSecret';
 
 export type AppConfig = {
   expiryWarningMinutes: number;
@@ -84,7 +85,7 @@ export class ConfigLoaderService {
       };
     }
 
-    const restApiKey = this.requiredEnv('ONESIGNAL_REST_API_KEY');
+    const restApiKey = this.requiredSecret('ONESIGNAL_REST_API_KEY');
     const publicAppBaseUrl = this.resolvePublicAppBaseUrl(
       this.requiredEnv('APP_PUBLIC_BASE_URL'),
     );
@@ -117,6 +118,14 @@ export class ConfigLoaderService {
       emailFromAddress: optional('ONESIGNAL_EMAIL_FROM_ADDRESS'),
       emailReplyToAddress: optional('ONESIGNAL_EMAIL_REPLY_TO_ADDRESS'),
     };
+  }
+
+  private requiredSecret(name: string): string {
+    const value = readRuntimeSecret(name);
+    if (!value) {
+      throw new Error(`${name} is required for OneSignal email delivery`);
+    }
+    return value;
   }
 
   private requiredEnv(name: string): string {

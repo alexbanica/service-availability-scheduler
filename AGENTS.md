@@ -185,14 +185,36 @@ This repository is a TypeScript/Node.js reservation app for claiming services pe
   spec, plan, or completion report.
 
 ## Configuration
-- Required runtime environment: `DATABASE_URL`.
-- Optional runtime environment: `SESSION_SECRET`, `PORT`, `APP_VERSION`, `JWT_EXPIRES_IN_SECONDS`, and `PASSWORD_RESET_TOKEN_EXPIRES_IN_SECONDS`.
+
+- Runtime secrets resolve independently from their fixed Docker mount first,
+  with the matching environment variable used only when the file is absent.
+  - `DATABASE_URL`: `/run/secrets/database_url`
+  - `DATABASE_USERNAME`: `/run/secrets/database_username`
+  - `DATABASE_PASSWORD`: `/run/secrets/database_password`
+  - `SESSION_SECRET`: `/run/secrets/session_secret`
+  - `ONESIGNAL_REST_API_KEY`: `/run/secrets/onesignal_rest_api_key`
+  - `GOOGLE_RECAPTCHA_SECRET_KEY`: `/run/secrets/google_recaptcha_secret_key`
+- A present unreadable or empty secret file is an error without environment
+  fallback. Database environment values are passed as supplied. Mounted URLs and
+  application secrets are trimmed. Mounted split database credentials have one
+  trailing LF or CRLF removed. Environment application secrets retain their
+  existing trimming behavior.
+- `DATABASE_URL` is required for server startup and `npm run migrate`. It may
+  contain embedded username and password, contain no credentials and use the
+  legacy URL-only path, or contain no credentials with both `DATABASE_USERNAME`
+  and `DATABASE_PASSWORD` supplied. Do not mix URL credentials with
+  either split setting. The split settings are a required pair.
+  Both entry-point processes need read access to their mounted secret files.
+- Example placeholders are `mysql://<database-user>:<database-password>@<database-host>:3306/<database-name>` for a full URL, or `mysql://<database-host>:3306/<database-name>` with both split settings.
+- Optional runtime environment: `SESSION_SECRET`, `PORT`, `APP_VERSION`, `JWT_EXPIRES_IN_SECONDS`, and `PASSWORD_RESET_TOKEN_EXPIRES_IN_SECONDS`. The server reads the session secret at startup, with the existing development and test defaults when it is absent in those modes.
 - Optional invitation runtime environment: `WORKSPACE_INVITATION_EXPIRES_IN_SECONDS`.
 - Optional Google auth env: `GOOGLE_AUTH_CLIENT_ID`.
 - Optional Google reCAPTCHA env: `GOOGLE_RECAPTCHA_SITE_KEY`,
-  `GOOGLE_RECAPTCHA_SECRET_KEY`, and `GOOGLE_RECAPTCHA_MIN_SCORE`.
+  `GOOGLE_RECAPTCHA_SECRET_KEY`, and `GOOGLE_RECAPTCHA_MIN_SCORE`. Read the
+  secret only when the site key enables reCAPTCHA.
 - Optional migration env: `RUN_MIGRATIONS_ON_STARTUP` defaults to `true` and can disable startup migrations when true/false is provided.
-- Optional OneSignal email switch: `ONESIGNAL_APP_ID`. When missing or blank,
+- Optional OneSignal email switch: `ONESIGNAL_APP_ID`. Read the REST API key only
+  when OneSignal is enabled. When the app ID is missing or blank,
   OneSignal delivery is disabled for local development and generated raw email
   URLs are logged.
 - Required OneSignal email env when `ONESIGNAL_APP_ID` is configured:

@@ -1,4 +1,5 @@
 import { URLSearchParams } from 'node:url';
+import { readRuntimeSecret } from './RuntimeSecret';
 
 export type RecaptchaAction = 'password_reset_request' | 'register';
 
@@ -51,8 +52,17 @@ export class CaptchaService {
     token: string,
     expectedAction: RecaptchaAction,
   ): Promise<RecaptchaVerificationResult> {
-    const secretKey = this.getSecretKey();
-    if (!this.getSiteKey() || !secretKey) {
+    if (!this.getSiteKey()) {
+      return { status: 'unavailable' };
+    }
+
+    let secretKey: string | undefined;
+    try {
+      secretKey = readRuntimeSecret('GOOGLE_RECAPTCHA_SECRET_KEY', this.env);
+    } catch {
+      return { status: 'unavailable' };
+    }
+    if (!secretKey) {
       return { status: 'unavailable' };
     }
 
@@ -87,10 +97,6 @@ export class CaptchaService {
     } catch {
       return { status: 'invalid' };
     }
-  }
-
-  private getSecretKey(): string {
-    return String(this.env.GOOGLE_RECAPTCHA_SECRET_KEY || '').trim();
   }
 
   private getMinimumScore(): number {
