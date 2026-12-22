@@ -44,15 +44,18 @@ Open `http://localhost:3000`.
 ### Runtime environment
 
 | Name | Required | Default | Description |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | Yes | None | MariaDB connection string used by the server, for example `mysql://user:password@host:3306/database_name`. The database must already exist; tables are created automatically on startup. |
-| `SESSION_SECRET` | Yes | None outside local development | JWT signing secret. Required for normal startup. `npm run dev` and `NODE_ENV=test` fall back to a development-only default. |
+| -------------------------------------------- | ----------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL` | Yes | None | MariaDB connection string used by the server and `npm run migrate`. Use embedded credentials or the split settings below. The database must already exist. With no embedded or split credentials, the legacy URL-only connection remains supported. Tables are created automatically on startup. |
+| `DATABASE_USERNAME` | In split mode | None | Database username used with a credential-free `DATABASE_URL`. |
+| `DATABASE_PASSWORD` | In split mode | None | Database password used with a credential-free `DATABASE_URL`. |
+| `SESSION_SECRET` | Yes outside local development | Development-only default in `npm run dev` and `NODE_ENV=test` | JWT signing secret. |
 | `RUN_MIGRATIONS_ON_STARTUP` | No | `true` | When true, runs checked-in SQL migrations on startup. Set to `false` to skip startup migrations when running migrations separately. |
 | `PORT` | No | `3000` | HTTP port used by `npm start` and `npm run dev`. |
 | `APP_VERSION` | No | `development` | Version string exposed in page footers. Docker images built with `docker/build.sh --release <tag>` set this to the release tag automatically. |
 | `GOOGLE_AUTH_CLIENT_ID` | No | Disabled | Public Google OAuth client ID that enables Google Identity Services login/register. No client secret or Google API access token is used. |
 | `GOOGLE_RECAPTCHA_SITE_KEY` | No | Disabled | Public Google reCAPTCHA v3 site key used by the login/register page. |
-| `GOOGLE_RECAPTCHA_SECRET_KEY` | No | Disabled | Private Google reCAPTCHA v3 secret key used only by the server for siteverify validation. Keep it out of source control. |
+| `GOOGLE_RECAPTCHA_SECRET_KEY` | No | Disabled | Private Google reCAPTCHA v3 secret key used only when `GOOGLE_RECAPTCHA_SITE_KEY` is configured. A missing or unusable
+secret leaves verification unavailable. Keep it out of source control. |
 | `GOOGLE_RECAPTCHA_MIN_SCORE` | No | `0.5` | Minimum accepted reCAPTCHA v3 score for password reset requests and password registration. |
 | `ONESIGNAL_APP_ID` | No | Disabled | OneSignal app ID used for transactional email delivery. Omit or leave blank for local development-disabled mode. |
 | `ONESIGNAL_REST_API_KEY` | When enabled | None | OneSignal REST API key used only by the server. Keep it out of source control. |
@@ -63,6 +66,60 @@ Open `http://localhost:3000`.
 | `ONESIGNAL_EMAIL_FROM_NAME` | No | OneSignal default | Optional sender display-name override. |
 | `ONESIGNAL_EMAIL_FROM_ADDRESS` | No | OneSignal default | Optional sender address override. |
 | `ONESIGNAL_EMAIL_REPLY_TO_ADDRESS` | No | OneSignal default | Optional reply-to address override. |
+
+### Docker mounted runtime secrets
+
+The server and standalone migration command check mounted files first and use
+the corresponding environment variable only when a file is absent. A present
+but empty or unreadable file is a configuration error. Nonempty database
+environment values are used as supplied. Application secret environment values
+are trimmed. Mounted database URLs and application secrets have surrounding whitespace trimmed.
+Mounted database usernames and passwords have one final LF or CRLF removed,
+while other characters are preserved.
+
+| Environment setting | Mounted file |
+| ----------------------------- | ------------------------------------------ |
+| `DATABASE_URL` | `/run/secrets/database_url` |
+| `DATABASE_USERNAME` | `/run/secrets/database_username` |
+| `DATABASE_PASSWORD` | `/run/secrets/database_password` |
+| `SESSION_SECRET` | `/run/secrets/session_secret` |
+| `ONESIGNAL_REST_API_KEY` | `/run/secrets/onesignal_rest_api_key` |
+| `GOOGLE_RECAPTCHA_SECRET_KEY` | `/run/secrets/google_recaptcha_secret_key` |
+
+A full database URL may include its username and password. Percent-encode
+URL-reserved characters in embedded credentials.
+
+```bash
+export DATABASE_URL='mysql://<database-user>:<database-password>@<database-host>:3306/<database-name>'
+```
+
+For literal split credentials, provide a credential-free URL and both settings.
+
+```bash
+export DATABASE_URL='mysql://<database-host>:3306/<database-name>'
+export DATABASE_USERNAME='<database-user>'
+export DATABASE_PASSWORD='<database-password>'
+```
+
+Do not combine URL credentials with either split setting. Provide both split
+settings together. These rules apply to server startup and `npm run migrate`.
+
+The server process and the process running `npm run migrate` need read access to
+the mounted secret files. In Docker, mount each secret at the matching target
+shown above. A Docker secret with another source name can be mapped to that fixed
+target.
+
+The server reads the session secret during startup. The existing development and
+test defaults apply when it is absent in those modes. OneSignal and reCAPTCHA
+read their secret mounts only when those features are enabled. OneSignal requires
+`ONESIGNAL_APP_ID` and its other documented settings. reCAPTCHA reads its secret
+only when `GOOGLE_RECAPTCHA_SITE_KEY` is configured. A missing or unusable
+secret leaves verification unavailable.
+
+Provide replacement credentials when starting new processes to apply changes.
+Secret provisioning, live credential rotation, and deployment changes are
+outside this application change. These settings do not change HTTP routes or
+API contracts, so Swagger and HTTP examples are unchanged.
 
 ### OneSignal transactional email setup
 
@@ -239,10 +296,10 @@ GitHub Actions workflow and publishes container images on tag pushes only.
 - **Local build compatibility**
   - The checked-out repository root is the Docker build context; release builds
     do not download a second source tree.
-  - `docker/build.sh` passes only inputs consumed by the Dockerfile, while
-    `docker/.env` contains only active image-tag and local-registry defaults.
-  - `docker/build.sh --release <tag>` remains available and defaults to the checked-in
-    local `.env` registry.
+  - `docker/build.sh` passes only inputs consumed by the Dockerfile. The checked-in
+    `docker/.env` sets the base image version used in image tags.
+  - Specify the registry with `docker/build.sh --release <tag> --registry <registry>`.
+    If you omit `--registry`, the script uses `DOCKER_REGISTRY_URI`.
   - Local behavior still includes the release tag and moving `latest` tags unless
     `--no-latest` is passed.
   - CI always publishes the moving latest tag; `--no-latest` is a local-build

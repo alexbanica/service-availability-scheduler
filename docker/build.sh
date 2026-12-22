@@ -30,8 +30,8 @@ load_config() {
   source "$env_file"
   set +a
 
-  if [ -z "${BASE_IMAGE_VERSION:-}" ] || [ -z "${DOCKER_REGISTRY_URI:-}" ]; then
-    echo "Error: Environment variable BASE_IMAGE_VERSION or DOCKER_REGISTRY_URI is missing." >&2
+  if [ -z "${BASE_IMAGE_VERSION:-}" ]; then
+    echo "Error: Environment variable BASE_IMAGE_VERSION is missing." >&2
     exit 1
   fi
 }
@@ -108,7 +108,10 @@ fi
 
 load_config
 
-REGISTRY="${REGISTRY_OVERRIDE:-${DOCKER_REGISTRY_URI}}"
+REGISTRY="${REGISTRY_OVERRIDE:-${DOCKER_REGISTRY_URI:-}}"
+if [ -z "$REGISTRY" ]; then
+  error "A registry is required. Pass --registry or set DOCKER_REGISTRY_URI."
+fi
 
 validate_matrix_tag() {
   if [[ ! "$RELEASE_TAG" =~ ^[a-z0-9_][a-z0-9_.-]*$ ]]; then
